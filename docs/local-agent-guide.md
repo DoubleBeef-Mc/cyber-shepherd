@@ -250,6 +250,57 @@ pipeline/     云端扫描脚本与原始结果（本地 agent 只读，不要�
 
 ---
 
+## 8. 抖音官方 CLI（douyin-open-cli）任务
+
+抖音开放平台 2026-12-03/04 上线官方命令行工具 `douyin-open-cli`，扫码 OAuth 授权后 Agent 可操作用户抖音账号。**这是你的活，云端做不了**：2026-12-15 云端实测安装 v1.0.12 成功，但 `auth login --begin` 报 `AUTH_DEVICE_UNAVAILABLE`——登录需要 PC 设备身份（DID/IID），云端虚拟机没有。所以抖音 CLI 只能装在用户本地机器上，由你操作。
+
+官方安装指南：https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/douyin-open-cli-installation-guide.md
+
+### 8.1 安装（Windows 优先，用户机器为 Windows）
+
+PowerShell（5.1 或 7，无需管理员权限、无需 Node.js）：
+
+```powershell
+$installer = Join-Path $env:TEMP "douyin-open-cli-install.ps1"
+Invoke-WebRequest -UseBasicParsing "https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/install.ps1" -OutFile $installer
+# 先看一遍脚本内容确认来源可信，再执行：
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer -AddToPath
+```
+
+- 默认位置：CLI 在 `%LOCALAPPDATA%\douyin-open-cli\bin\douyin-open-cli.exe`，配套 Skill 在 `%USERPROFILE%\.agents\skills\douyin-open-cli/`。装完**重开终端**，用 `douyin-open-cli --version` 验证并把版本号报给用户。
+- macOS/Linux 用官方 `install.sh`（CLI 装到 `~/.local/bin/`，Skill 同上）。
+- Skill 是给你的操作手册：先读 Skill 再用命令，不要凭记忆猜参数。
+- 注意：有开发者审查指出该工具遥测默认上报设备标识（UUID、序列号、MAC 等）。装之前提醒用户一句，用户同意再装。
+
+### 8.2 登录流程
+
+```sh
+douyin-open-cli auth login --begin    # 生成二维码图片（qr_image_path），约 10 分钟有效
+# 把二维码图片直接展示给用户，用户用抖音 App「扫一扫」并确认授权
+douyin-open-cli auth login --complete # 用户确认后执行，核对 logged_in 与 expires_at
+```
+
+- 二维码必须嵌在发给用户的消息里展示，只说「扫下方二维码」不算数；`pending` 不等于登录成功，`--complete` 返回成功才算。
+- **token 约 6 小时过期**（实测报道；业务命令会先尝试自动续期，续不上报 `AUTH_REQUIRED`）。过期就重新走扫码流程，不用先 logout。安排任务时按 6 小时算，不要假设隔夜还能用。
+- 登录申请的是该版本全部默认权限。扫码前提醒用户看清授权页权限范围。
+- 登录态/token 文件只留本机，绝不进母库、不进聊天记录（同 5.3）。
+
+### 8.3 允许用途（赛博牧羊人）
+
+1. **只读线索采集**（主要用途）：站内搜索羊毛关键词（同 2.2 词表）、看视频详情、提取公开视频逐字稿，线索按 2.3 格式记录汇总。频率遵守 2.5 上限（单轮搜索 ≤10 次、间隔 ≥20 秒）。
+2. **查自己作品**：作品列表、评论区只读查看，汇总给用户。
+3. **上传/投稿**：仅在用户明确指派时。先 `--dry-run` 预览请求内容给用户看，用户确认后才带 `--yes` 执行；AI 声明按平台要求处理，声明不了就停下报告。投稿后记录作品 ID/链接回写母库（7.3 模板），状态不明先查作品列表，绝不重发。
+
+### 8.4 禁用与停手
+
+- **不自动评论/回复/点赞/关注**：CLI 有评论能力也不用——自动互动是 AI 托管打击对象，互动由用户真人做。
+- **能力范围以实测为准**：2026-12-05 平台曾回收投稿、搜索、评论等能力，实验性客户端随时调整。每次用前先小步验证命令是否可用；报权限/能力错误时记录原文报告用户，不要换野路子工具绕。
+- 写入操作一律 `--dry-run` 先行 + 用户确认 + `--yes`，不许跳过确认直接写。
+- 出现风控提示、验证码、账号异常、授权被回收：立即停手报告（同第 6 节）。
+- 不用 CLI 做批量投稿、定时无人值守发布、多账号操作。
+
+---
+
 ## 附：你与云端的协作节奏
 
 - 云端每日上午扫描 + 核验，产出 `deals/` 条目与待实测清单；
